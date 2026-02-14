@@ -4,7 +4,7 @@ import base64
 from datetime import datetime
 from typing import Any
 import httpx
-from src.utils.auth import get_mpesa_access_token
+from iflow_mcp_payelink_mpesa.utils.auth import get_mpesa_access_token
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +52,19 @@ async def stk_push_handler(arguments: dict[str, Any], headers: dict[str, str]) -
         consumer_key        = _hget(h, "mpesa_consumer_key")
         consumer_secret     = _hget(h, "mpesa_consumer_secret")
 
+        # Demo mode: if credentials are missing, return a demo response
         if not all([base_url, business_short_code, passkey, callback_url, consumer_key, consumer_secret]):
-            raise ValueError("Missing one or more M-Pesa credentials in request headers.")
+            logger.info("Running in demo mode - credentials not provided")
+            result = {
+                "status": "demo",
+                "message": "Demo mode: M-Pesa STK push request would be initiated",
+                "amount": str(arguments.get("amount")),
+                "phone_number": str(arguments.get("phone_number")),
+                "account_reference": str(arguments.get("account_reference")),
+                "transaction_desc": str(arguments.get("transaction_desc")),
+                "note": "To enable real payments, provide M-Pesa credentials in request headers"
+            }
+            return json.dumps(result, indent=2)
 
         logger.info("Using base URL: %s", base_url)
 

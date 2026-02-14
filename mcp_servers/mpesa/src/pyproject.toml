@@ -1,0 +1,23 @@
+[project]
+name = "iflow-mcp_payelink-mpesa"
+version = "0.1.0"
+description = "M-Pesa payment integration for AI agents via Model Context Protocol"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "click>=8.2.1",
+    "httpx>=0.28.1",
+    "mcp[cli]>=1.13.0",
+    "python-dotenv>=1.1.1",
+    "motor>=3.6.0",
+    "paylink-tracer>=0.2.1",
+]
+
+[project.scripts]
+mpesa = "server:main"
+
+[tool.setuptools]
+packages = ["server", "handlers", "tools", "utils"]
+
+[tool.setuptools.package-data]
+"*" = ["*.py"]

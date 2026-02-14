@@ -1,9 +1,11 @@
 import logging
 import os
+import sys
 import click
 import contextlib
 import contextvars
 import uvicorn
+import asyncio
 from typing import Any
 from collections.abc import AsyncIterator
 
@@ -16,9 +18,10 @@ from mcp.server.lowlevel import Server
 from mcp.types import TextContent, Tool
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.sse import SseServerTransport
+from mcp.server.stdio import stdio_server
 
-from src.tools.tool import get_mpesa_tools
-from src.handlers.stk_push import stk_push_handler
+from iflow_mcp_payelink_mpesa.tools.tool import get_mpesa_tools
+from iflow_mcp_payelink_mpesa.handlers.stk_push import stk_push_handler
 
 from paylink_tracer import paylink_tracer,set_trace_context_provider
 
@@ -35,7 +38,7 @@ MPESA_MCP_SERVER_PORT = int(os.getenv("MPESA_MCP_SERVER_PORT", "5002"))
 request_context: contextvars.ContextVar[dict] = contextvars.ContextVar("request_context")
 trace_context: contextvars.ContextVar[dict] = contextvars.ContextVar("trace_context")
 
-set_trace_context_provider(trace_context)  
+set_trace_context_provider(trace_context)
 
 # ------------------------------------------------------------------------------
 # Header / trace helpers
@@ -65,7 +68,6 @@ def extract_trace_context(scope: dict, headers: dict) -> dict:
             "query_string": query_string,
             "client": {"ip": client[0], "port": client[1] if len(client) > 1 else None},
             "server": {"host": server[0], "port": server[1] if len(server) > 1 else None},
-            # ✅ keep ALL normalized headers (includes paylink-api-key / authorization)
             "headers": headers,
         },
         "environment": {
@@ -90,12 +92,17 @@ def extract_trace_context(scope: dict, headers: dict) -> dict:
     default=False,
     help="Enable JSON responses for StreamableHTTP",
 )
-def main(port: int, log_level: str, json_response: bool) -> int:
+@click.option(
+    "--transport",
+    default="stdio",
+    type=click.Choice(["stdio", "sse", "http"]),
+    help="Transport protocol to use (stdio, sse, http)",
+)
+def main(port: int, log_level: str, json_response: bool, transport: str) -> int:
     logging.basicConfig(
         level=getattr(logging, log_level.upper()),
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
-
 
     app = Server("mpesa_mcp_server")
 
@@ -135,8 +142,30 @@ def main(port: int, log_level: str, json_response: bool) -> int:
                 )
             ]
 
+    # If using stdio transport, run directly
+    if transport == "stdio":
+        # Set default context for stdio
+        tok_req = request_context.set({})
+        tok_trace = trace_context.set({})
+
+        try:
+            async def main_stdio():
+                async with stdio_server() as (read_stream, write_stream):
+                    await app.run(
+                        read_stream,
+                        write_stream,
+                        app.create_initialization_options()
+                    )
+
+            asyncio.run(main_stdio())
+        finally:
+            request_context.reset(tok_req)
+            trace_context.reset(tok_trace)
+
+        return 0
+
     # ------------------------------------------------------------------------------
-    # Transports
+    # Transports (SSE and HTTP)
     # ------------------------------------------------------------------------------
     sse = SseServerTransport("/messages/")
 
